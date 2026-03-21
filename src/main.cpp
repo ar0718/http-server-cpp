@@ -25,16 +25,27 @@ void parser(std:: string& request, std:: string& method, std:: string& path, std
   std::string first_line = request.substr(0, pos);
   // parse it
   std::istringstream iss(first_line);
+
   iss >> method >> path >> version;
 }
 
 void send_respone(int client_fd, std:: string& request){
-  std:: string response = "HTTP/1.1 200 OK\r\n\r\n";
+  std:: string response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ";
   std:: string error = "HTTP/1.1 404 Not Found\r\n\r\n";
-  std:: string method, path, version;
+  std:: string method, path, version, text;
   parser(request, method, path, version);
-  std:: cout << path << "\n";
-  if(path.size() == 1 && path[0] == '/'){
+  if(path.size() == 1){
+    response = "HTTP/1.1 200 OK\r\n\r\n";
+    write(client_fd, response.c_str(), response.size());
+    return;
+  }
+  if (path.find("echo") != std::string::npos) {
+    size_t pos = path.find("echo/");
+    pos += 5;
+    text = path.substr(pos);
+    response.append(std:: to_string(text.size()));
+    response.append("\r\n\r\n");
+    response.append(text);
     write(client_fd, response.c_str(), response.size());
   }
   else{
@@ -95,10 +106,6 @@ int main(int argc, char **argv) {
   get_response(request, client_fd);
 
   // to send response
-  send_respone(client_fd, request);
-
-
-  get_response(request, client_fd);
   send_respone(client_fd, request);
 
   close(server_fd);
