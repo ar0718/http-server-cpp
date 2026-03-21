@@ -8,6 +8,22 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
+
+void get_response(std::string& request, int client_fd){
+  char buffer[1024];
+  while(true){
+    int bytes = read(client_fd, buffer, sizeof(buffer));
+    if(bytes <= 0) break;
+    request.append(buffer, bytes);
+    if (request.find("\r\n\r\n") != std::string::npos) break;
+  }
+}
+
+void send_respone(int client_fd){
+  std:: string response = "HTTP/1.1 200 OK\r\n\r\n";
+  write(client_fd, response.c_str(), response.size());
+}
+
 int main(int argc, char **argv) {
   // Flush after every std::cout / std::cerr
   std::cout << std::unitbuf;
@@ -53,9 +69,16 @@ int main(int argc, char **argv) {
   
   std::cout << "Waiting for a client to connect...\n";
   
-  accept(server_fd, (struct sockaddr *) &client_addr, (socklen_t *) &client_addr_len);
+  int client_fd = accept(server_fd, (struct sockaddr *) &client_addr, (socklen_t *) &client_addr_len);
   std::cout << "Client connected\n";
   
+  // to get the response
+  std:: string request;
+  get_response(request, client_fd);
+
+  // to send response
+  send_respone(client_fd);
+
   close(server_fd);
 
   return 0;
