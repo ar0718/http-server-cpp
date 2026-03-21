@@ -1,6 +1,7 @@
 #include <iostream>
 #include <cstdlib>
 #include <string>
+#include <sstream>
 #include <cstring>
 #include <unistd.h>
 #include <sys/types.h>
@@ -19,9 +20,26 @@ void get_response(std::string& request, int client_fd){
   }
 }
 
-void send_respone(int client_fd){
+void parser(std:: string& request, std:: string& method, std:: string& path, std:: string& version){
+  size_t pos = request.find("\r\n");
+  std::string first_line = request.substr(0, pos);
+  // parse it
+  std::istringstream iss(first_line);
+  iss >> method >> path >> version;
+}
+
+void send_respone(int client_fd, std:: string& request){
   std:: string response = "HTTP/1.1 200 OK\r\n\r\n";
-  write(client_fd, response.c_str(), response.size());
+  std:: string error = "HTTP/1.1 404 Not Found\r\n\r\n";
+  std:: string method, path, version;
+  parser(request, method, path, version);
+  std:: cout << path << "\n";
+  if(path.size() == 1 && path[0] == '/'){
+    write(client_fd, response.c_str(), response.size());
+  }
+  else{
+    write(client_fd, error.c_str(), error.size());
+  }
 }
 
 int main(int argc, char **argv) {
@@ -77,7 +95,11 @@ int main(int argc, char **argv) {
   get_response(request, client_fd);
 
   // to send response
-  send_respone(client_fd);
+  send_respone(client_fd, request);
+
+
+  get_response(request, client_fd);
+  send_respone(client_fd, request);
 
   close(server_fd);
 
