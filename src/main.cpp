@@ -9,8 +9,61 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <map>
-
+#include <thread>
+#include <mutex>
+#include <functional>
+#include <condition_variable>
+#include <queue>
 using namespace std;
+
+class ThreadPool{
+private:
+  vector<thread> workers;
+  queue<function<void()>> tasks;
+  mutex queue_mutex;
+  condition_variable condition;
+  bool stop;
+
+public:
+  ThreadPool(size_t num_threads) : stop(false){
+    for(int i = 0; i < num_threads; i++){
+      workers.emplace_back([this]{
+        while(true){
+          function<void()> task;
+          {
+            unique_lock<mutex> lock(this->queue_mutex);
+            this->condition.wait(lock, [this]{
+              return this->stop || !this->tasks.empty();
+            });
+            if(this->stop && this->tasks.empty()) return;
+
+            task = std:: move(this->tasks.front());
+            this->tasks.pop();
+          }
+          task();
+        }
+      });
+    }
+  }
+
+  template <class F>
+  void enqueue(F&& f){
+    {
+      unique_lock<mutex> lock(this->queue_mutex);
+      tasks.emplace(forward<F>(f));
+    }
+    condition.notify_one();
+  }
+  ~ThreadPool(){
+    {
+      unique_lock<mutex> lock(this->queue_mutex);
+      stop = true;
+    }
+    condition.notify_all();
+    for(thread &worker : workers)
+      worker.join();
+  }
+};
 
 void get_response(string& request, int client_fd){
     char buffer[1024];
@@ -129,30 +182,46 @@ int main(int argc, char **argv) {
     server_addr.sin_port = htons(4221);
 
     if (bind(server_fd, (struct sockaddr *) &server_addr, sizeof(server_addr)) != 0) {
-        cerr << "Failed to bind to port 4221\n";
+        cerr << "Failed to bind\n";
         return 1;
     }
 
-    if (listen(server_fd, 5) != 0) {
+    if (listen(server_fd, 10) != 0) {
         cerr << "listen failed\n";
         return 1;
     }
 
-    cout << "Waiting for a client to connect...\n";
+    cout << "Server running on port 4221...\n";
 
-    struct sockaddr_in client_addr;
-    socklen_t client_addr_len = sizeof(client_addr);
+    ThreadPool pool(10); 
+    while (true) {
+        struct sockaddr_in client_addr;
+        socklen_t client_addr_len = sizeof(client_addr);
 
-    int client_fd = accept(server_fd, (struct sockaddr *) &client_addr, &client_addr_len);
-    cout << "Client connected\n";
+        int client_fd = accept(server_fd,
+                               (struct sockaddr *) &client_addr,
+                               &client_addr_len);
 
-    string request;
-    get_response(request, client_fd);
+        if (client_fd < 0) {
+            cerr << "accept failed\n";
+            continue;
+        }
 
-    send_response(client_fd, request);
+        cout << "Client connected\n";
 
-    close(client_fd);
+        pool.enqueue([client_fd]() {
+            string request;
+
+            get_response(request, client_fd);
+            send_response(client_fd, request);
+
+            close(client_fd);
+
+            cout << "Client handled by thread "
+                 << this_thread::get_id() << "\n";
+        });
+    }
+
     close(server_fd);
-
     return 0;
 }
