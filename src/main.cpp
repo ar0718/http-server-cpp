@@ -8,107 +8,151 @@
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <map>
 
+using namespace std;
 
-void get_response(std::string& request, int client_fd){
-  char buffer[1024];
-  while(true){
-    int bytes = read(client_fd, buffer, sizeof(buffer));
-    if(bytes <= 0) break;
-    request.append(buffer, bytes);
-    if (request.find("\r\n\r\n") != std::string::npos) break;
-  }
+void get_response(string& request, int client_fd){
+    char buffer[1024];
+    while(true){
+        int bytes = read(client_fd, buffer, sizeof(buffer));
+        if(bytes <= 0) break;
+        request.append(buffer, bytes);
+        if (request.find("\r\n\r\n") != string::npos) break;
+    }
 }
 
-void parser(std:: string& request, std:: string& method, std:: string& path, std:: string& version){
-  size_t pos = request.find("\r\n");
-  std::string first_line = request.substr(0, pos);
-  // parse it
-  std::istringstream iss(first_line);
+void parse_request_line(const string& request,
+                        string& method,
+                        string& path,
+                        string& version) {
+    size_t pos = request.find("\r\n");
+    string first_line = request.substr(0, pos);
 
-  iss >> method >> path >> version;
+    istringstream iss(first_line);
+    iss >> method >> path >> version;
 }
 
-void send_respone(int client_fd, std:: string& request){
-  std:: string response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ";
-  std:: string error = "HTTP/1.1 404 Not Found\r\n\r\n";
-  std:: string method, path, version, text;
-  parser(request, method, path, version);
-  if(path.size() == 1){
-    response = "HTTP/1.1 200 OK\r\n\r\n";
-    write(client_fd, response.c_str(), response.size());
-    return;
-  }
-  if (path.find("echo") != std::string::npos) {
-    size_t pos = path.find("echo/");
-    pos += 5;
-    text = path.substr(pos);
-    response.append(std:: to_string(text.size()));
-    response.append("\r\n\r\n");
-    response.append(text);
-    write(client_fd, response.c_str(), response.size());
-  }
-  else{
+void parse_headers(const string& request,
+                   map<string, string>& headers) {
+
+    size_t start = request.find("\r\n") + 2;
+
+    while (true) {
+        size_t end = request.find("\r\n", start);
+        if (end == string::npos || end == start) break;
+
+        string line = request.substr(start, end - start);
+
+        size_t colon = line.find(":");
+        if (colon != string::npos) {
+            string key = line.substr(0, colon);
+            string value = line.substr(colon + 2); // skip ": "
+            headers[key] = value;
+        }
+
+        start = end + 2;
+    }
+}
+
+string parse_body(const string& request) {
+    size_t pos = request.find("\r\n\r\n");
+    if (pos == string::npos) return "";
+    return request.substr(pos + 4);
+}
+
+void send_response(int client_fd, string& request){
+
+    string method, path, version;
+    map<string, string> headers;
+
+    parse_request_line(request, method, path, version);
+    parse_headers(request, headers);
+
+    string response;
+    string error = "HTTP/1.1 404 Not Found\r\n\r\n";
+
+
+    if(path == "/"){
+        response = "HTTP/1.1 200 OK\r\n\r\n";
+        write(client_fd, response.c_str(), response.size());
+        return;
+    }
+
+    if (path.find("/echo/") == 0) {
+        string text = path.substr(6);
+
+        response = "HTTP/1.1 200 OK\r\n";
+        response += "Content-Type: text/plain\r\n";
+        response += "Content-Length: " + to_string(text.size()) + "\r\n\r\n";
+        response += text;
+
+        write(client_fd, response.c_str(), response.size());
+        return;
+    }
+
+    if(path == "/user-agent"){
+        string ua = headers["User-Agent"];
+
+        response = "HTTP/1.1 200 OK\r\n";
+        response += "Content-Type: text/plain\r\n";
+        response += "Content-Length: " + to_string(ua.size()) + "\r\n\r\n";
+        response += ua;
+
+        write(client_fd, response.c_str(), response.size());
+        return;
+    }
+
     write(client_fd, error.c_str(), error.size());
-  }
 }
+
 
 int main(int argc, char **argv) {
-  // Flush after every std::cout / std::cerr
-  std::cout << std::unitbuf;
-  std::cerr << std::unitbuf;
-  
-  // You can use print statements as follows for debugging, they'll be visible when running tests.
-  std::cout << "Logs from your program will appear here!\n";
+    cout << unitbuf;
+    cerr << unitbuf;
 
-  //TODO: Uncomment the code below to pass the first stage
-  
-  int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (server_fd < 0) {
-   std::cerr << "Failed to create server socket\n";
-   return 1;
-  }
-  
-  // Since the tester restarts your program quite often, setting SO_REUSEADDR
-  // ensures that we don't run into 'Address already in use' errors
-  int reuse = 1;
-  if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0) {
-    std::cerr << "setsockopt failed\n";
-    return 1;
-  }
-  
-  struct sockaddr_in server_addr;
-  server_addr.sin_family = AF_INET;
-  server_addr.sin_addr.s_addr = INADDR_ANY;
-  server_addr.sin_port = htons(4221);
-  
-  if (bind(server_fd, (struct sockaddr *) &server_addr, sizeof(server_addr)) != 0) {
-    std::cerr << "Failed to bind to port 4221\n";
-    return 1;
-  }
-  
-  int connection_backlog = 5;
-  if (listen(server_fd, connection_backlog) != 0) {
-    std::cerr << "listen failed\n";
-    return 1;
-  }
-  
-  struct sockaddr_in client_addr;
-  int client_addr_len = sizeof(client_addr);
-  
-  std::cout << "Waiting for a client to connect...\n";
-  
-  int client_fd = accept(server_fd, (struct sockaddr *) &client_addr, (socklen_t *) &client_addr_len);
-  std::cout << "Client connected\n";
-  
-  // to get the response
-  std:: string request;
-  get_response(request, client_fd);
+    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (server_fd < 0) {
+        cerr << "Failed to create server socket\n";
+        return 1;
+    }
 
-  // to send response
-  send_respone(client_fd, request);
+    int reuse = 1;
+    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0) {
+        cerr << "setsockopt failed\n";
+        return 1;
+    }
 
-  close(server_fd);
+    struct sockaddr_in server_addr;
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_addr.s_addr = INADDR_ANY;
+    server_addr.sin_port = htons(4221);
 
-  return 0;
+    if (bind(server_fd, (struct sockaddr *) &server_addr, sizeof(server_addr)) != 0) {
+        cerr << "Failed to bind to port 4221\n";
+        return 1;
+    }
+
+    if (listen(server_fd, 5) != 0) {
+        cerr << "listen failed\n";
+        return 1;
+    }
+
+    cout << "Waiting for a client to connect...\n";
+
+    struct sockaddr_in client_addr;
+    socklen_t client_addr_len = sizeof(client_addr);
+
+    int client_fd = accept(server_fd, (struct sockaddr *) &client_addr, &client_addr_len);
+    cout << "Client connected\n";
+
+    string request;
+    get_response(request, client_fd);
+
+    send_response(client_fd, request);
+
+    close(client_fd);
+    close(server_fd);
+
+    return 0;
 }
