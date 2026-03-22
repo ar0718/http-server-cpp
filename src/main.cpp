@@ -158,36 +158,57 @@ void send_response(int client_fd, string& request, const string& base_dir){
         return;
     }
 
-if (path.find("/files/") == 0) {
-    string filename = path.substr(7); // remove "/files/"
-    string full_path = base_dir + filename;
+    if (method == "POST" && path.find("/files/") == 0) {
+        string filename = path.substr(7);
 
-    // open file
-    int fd = open(full_path.c_str(), O_RDONLY);
-    if (fd < 0) {
-        string error = "HTTP/1.1 404 Not Found\r\n\r\n";
-        write(client_fd, error.c_str(), error.size());
+        string full_path = base_dir;
+        if (full_path.back() != '/')
+            full_path += '/';
+        full_path += filename;
+        string body = parse_body(request);
+        cout << "lllk\n";
+        int fd = open(full_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0) {
+            string error = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
+            write(client_fd, error.c_str(), error.size());
+            return;
+        }
+        write(fd, body.c_str(), body.size());
+        close(fd);
+        string response = "HTTP/1.1 201 Created\r\n\r\n";
+        write(client_fd, response.c_str(), response.size());
         return;
     }
 
-    struct stat st;
-    fstat(fd, &st);
-    size_t file_size = st.st_size;
+    if (path.find("/files/") == 0) {
+        string filename = path.substr(7); // remove "/files/"
+        string full_path = base_dir + filename;
 
-    string body(file_size, '\0');
-    read(fd, &body[0], file_size);
-    close(fd);
-    string response = "HTTP/1.1 200 OK\r\n";
-    response += "Content-Type: application/octet-stream\r\n";
-    response += "Content-Length: " + to_string(file_size) + "\r\n\r\n";
+        // open file
+        int fd = open(full_path.c_str(), O_RDONLY);
+        if (fd < 0) {
+            string error = "HTTP/1.1 404 Not Found\r\n\r\n";
+            write(client_fd, error.c_str(), error.size());
+            return;
+        }
 
-    write(client_fd, response.c_str(), response.size());
+        struct stat st;
+        fstat(fd, &st);
+        size_t file_size = st.st_size;
 
-    write(client_fd, body.c_str(), body.size());
+        string body(file_size, '\0');
+        read(fd, &body[0], file_size);
+        close(fd);
+        string response = "HTTP/1.1 200 OK\r\n";
+        response += "Content-Type: application/octet-stream\r\n";
+        response += "Content-Length: " + to_string(file_size) + "\r\n\r\n";
 
-    return;
-}
+        write(client_fd, response.c_str(), response.size());
 
+        write(client_fd, body.c_str(), body.size());
+
+        return;
+    }
     write(client_fd, error.c_str(), error.size());
 }
 
