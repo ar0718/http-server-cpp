@@ -14,6 +14,8 @@
 #include <functional>
 #include <condition_variable>
 #include <queue>
+#include <sys/stat.h>
+#include <fcntl.h>
 using namespace std;
 
 class ThreadPool{
@@ -114,7 +116,7 @@ string parse_body(const string& request) {
     return request.substr(pos + 4);
 }
 
-void send_response(int client_fd, string& request){
+void send_response(int client_fd, string& request, const string& base_dir){
 
     string method, path, version;
     map<string, string> headers;
@@ -156,6 +158,36 @@ void send_response(int client_fd, string& request){
         return;
     }
 
+if (path.find("/files/") == 0) {
+    string filename = path.substr(7); // remove "/files/"
+    string full_path = base_dir + filename;
+
+    // open file
+    int fd = open(full_path.c_str(), O_RDONLY);
+    if (fd < 0) {
+        string error = "HTTP/1.1 404 Not Found\r\n\r\n";
+        write(client_fd, error.c_str(), error.size());
+        return;
+    }
+
+    struct stat st;
+    fstat(fd, &st);
+    size_t file_size = st.st_size;
+
+    string body(file_size, '\0');
+    read(fd, &body[0], file_size);
+    close(fd);
+    string response = "HTTP/1.1 200 OK\r\n";
+    response += "Content-Type: application/octet-stream\r\n";
+    response += "Content-Length: " + to_string(file_size) + "\r\n\r\n";
+
+    write(client_fd, response.c_str(), response.size());
+
+    write(client_fd, body.c_str(), body.size());
+
+    return;
+}
+
     write(client_fd, error.c_str(), error.size());
 }
 
@@ -163,7 +195,14 @@ void send_response(int client_fd, string& request){
 int main(int argc, char **argv) {
     cout << unitbuf;
     cerr << unitbuf;
+    string base_dir = "."; // default
 
+    for (int i = 1; i < argc; i++) {
+        string arg = argv[i];
+        if (arg == "--directory" && i + 1 < argc) {
+            base_dir = argv[i + 1];
+        }
+    }
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0) {
         cerr << "Failed to create server socket\n";
@@ -209,11 +248,11 @@ int main(int argc, char **argv) {
 
         cout << "Client connected\n";
 
-        pool.enqueue([client_fd]() {
+        pool.enqueue([client_fd, base_dir]() {
             string request;
 
             get_response(request, client_fd);
-            send_response(client_fd, request);
+            send_response(client_fd, request, base_dir);
 
             close(client_fd);
 
