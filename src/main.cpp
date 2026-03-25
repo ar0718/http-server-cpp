@@ -139,6 +139,13 @@ void send_response(int client_fd, string& request, const string& base_dir){
 
         response = "HTTP/1.1 200 OK\r\n";
         response += "Content-Type: text/plain\r\n";
+
+        if(headers.find("Accept-Encoding") != headers.end()){
+            if(headers["Accept-Encoding"] == "gzip"){
+                response += "Content-Encoding: gzip\r\n";
+            }
+        }
+        
         response += "Content-Length: " + to_string(text.size()) + "\r\n\r\n";
         response += text;
 
