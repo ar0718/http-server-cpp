@@ -158,6 +158,7 @@ void send_response(int client_fd, string& request, const string& base_dir){
 
     if(path == "/"){
         response = "HTTP/1.1 200 OK\r\n\r\n";
+        response += "Content-Type: text/plain\r\n";
         write(client_fd, response.c_str(), response.size());
         return;
     }
@@ -306,13 +307,13 @@ int main(int argc, char **argv) {
         cout << "Client connected\n";
 
         pool.enqueue([client_fd, base_dir]() {
-            string request;
-
-            get_response(request, client_fd);
-            send_response(client_fd, request, base_dir);
-
+            while(true){
+                std::string request;
+                get_response(request, client_fd);
+                if(request.size() == 0) break;
+                send_response(client_fd, request, base_dir);
+            }
             close(client_fd);
-
             cout << "Client handled by thread "
                  << this_thread::get_id() << "\n";
         });
