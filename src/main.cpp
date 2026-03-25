@@ -16,7 +16,35 @@
 #include <queue>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <zlib.h>
 using namespace std;
+
+std::string gzip_compress(std::string& str) {
+    z_stream zs{};
+    deflateInit2(&zs, Z_BEST_COMPRESSION, Z_DEFLATED,
+                 15 + 16,  // 15 window bits + 16 = gzip
+                 8, Z_DEFAULT_STRATEGY);
+
+    zs.next_in = (Bytef*)str.data();
+    zs.avail_in = str.size();
+
+    int ret;
+    char outbuffer[32768];
+    std::string outstring;
+
+    do {
+        zs.next_out = reinterpret_cast<Bytef*>(outbuffer);
+        zs.avail_out = sizeof(outbuffer);
+
+        ret = deflate(&zs, Z_FINISH);
+
+        outstring.append(outbuffer, sizeof(outbuffer) - zs.avail_out);
+    } while (ret == Z_OK);
+
+    deflateEnd(&zs);
+
+    return outstring;
+}
 
 class ThreadPool{
 private:
@@ -143,6 +171,7 @@ void send_response(int client_fd, string& request, const string& base_dir){
         if(headers.find("Accept-Encoding") != headers.end()){
             if(headers["Accept-Encoding"].find((std::string)"gzip") != std::string::npos){
                 response += "Content-Encoding: gzip\r\n";
+                text = gzip_compress(text);
             }
         }
         
