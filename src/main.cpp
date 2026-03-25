@@ -141,7 +141,7 @@ void send_response(int client_fd, string& request, const string& base_dir){
         response += "Content-Type: text/plain\r\n";
 
         if(headers.find("Accept-Encoding") != headers.end()){
-            if(headers["Accept-Encoding"] == "gzip"){
+            if(headers["Accept-Encoding"].find((std::string)"gzip") != std::string::npos){
                 response += "Content-Encoding: gzip\r\n";
             }
         }
