@@ -158,7 +158,8 @@ void send_response(int client_fd, string& request, const string& base_dir){
 
     if(path == "/"){
         response = "HTTP/1.1 200 OK\r\n\r\n";
-        response += "Content-Type: text/plain\r\n";
+        //response += "Content-Type: text/plain\r\n";
+        //response += "Content-Length: " + to_string(0) + "\r\n\r\n";
         write(client_fd, response.c_str(), response.size());
         return;
     }
