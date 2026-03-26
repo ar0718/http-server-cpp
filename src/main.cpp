@@ -99,7 +99,12 @@ void get_response(string& request, int client_fd){
     char buffer[1024];
     while(true){
         int bytes = read(client_fd, buffer, sizeof(buffer));
-        if(bytes <= 0) break;
+        if (bytes == 0) {
+            break;
+        } else if (bytes < 0) {
+            perror("read error");
+            break;
+        }
         request.append(buffer, bytes);
         if (request.find("\r\n\r\n") != string::npos) break;
     }
@@ -154,10 +159,19 @@ void send_response(int client_fd, string& request, const string& base_dir){
 
     string response;
     string error = "HTTP/1.1 404 Not Found\r\n\r\n";
-
+    string closed = "Connection: close";
 
     if(path == "/"){
-        response = "HTTP/1.1 200 OK\r\n\r\n";
+        if(headers["Connection"].find("close") != std::string::npos){
+            response = "HTTP/1.1 200 OK\r\n";
+            response += closed;
+            response += "\r\n\r\n";
+        }
+        else{
+            response = "HTTP/1.1 200 OK\r\n";
+            response += "Content-Length: 0";
+            response += "\r\n\r\n";
+        }
         //response += "Content-Type: text/plain\r\n";
         //response += "Content-Length: " + to_string(0) + "\r\n\r\n";
         write(client_fd, response.c_str(), response.size());
@@ -176,8 +190,13 @@ void send_response(int client_fd, string& request, const string& base_dir){
                 text = gzip_compress(text);
             }
         }
-        
-        response += "Content-Length: " + to_string(text.size()) + "\r\n\r\n";
+
+        response += "Content-Length: " + to_string(text.size());
+        if(headers["Connection"].find("close") != std::string::npos){
+            response += "\r\n";
+            response += closed;
+        }
+        response += "\r\n\r\n";
         response += text;
 
         write(client_fd, response.c_str(), response.size());
@@ -189,7 +208,12 @@ void send_response(int client_fd, string& request, const string& base_dir){
 
         response = "HTTP/1.1 200 OK\r\n";
         response += "Content-Type: text/plain\r\n";
-        response += "Content-Length: " + to_string(ua.size()) + "\r\n\r\n";
+        response += "Content-Length: " + to_string(ua.size());
+        if(headers["Connection"].find("close") != std::string::npos){
+            response += "\r\n";
+            response += closed;
+        }
+        response += "\r\n\r\n";
         response += ua;
 
         write(client_fd, response.c_str(), response.size());
@@ -213,7 +237,14 @@ void send_response(int client_fd, string& request, const string& base_dir){
         }
         write(fd, body.c_str(), body.size());
         close(fd);
-        string response = "HTTP/1.1 201 Created\r\n\r\n";
+        if(headers["Connection"].find("close") != std::string::npos){
+            response = "HTTP/1.1 201 Created\r\n";
+            response += closed;
+            response += "\r\n\r\n";
+        }
+        else{
+            response = "HTTP/1.1 201 Created\r\n\r\n";
+        }
         write(client_fd, response.c_str(), response.size());
         return;
     }
@@ -238,6 +269,10 @@ void send_response(int client_fd, string& request, const string& base_dir){
         read(fd, &body[0], file_size);
         close(fd);
         string response = "HTTP/1.1 200 OK\r\n";
+        if(headers["Connection"].find("close") != std::string::npos){
+            response += closed;
+            response += "\r\n";
+        }
         response += "Content-Type: application/octet-stream\r\n";
         response += "Content-Length: " + to_string(file_size) + "\r\n\r\n";
 
@@ -313,6 +348,7 @@ int main(int argc, char **argv) {
                 get_response(request, client_fd);
                 if(request.size() == 0) break;
                 send_response(client_fd, request, base_dir);
+                if(request.find("Connection: close") != std::string::npos) break;
             }
             close(client_fd);
             cout << "Client handled by thread "
